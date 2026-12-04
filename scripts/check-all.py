@@ -5,6 +5,7 @@
     python3 scripts/check-all.py --quick      # structural gates only
     python3 scripts/check-all.py --lint       # add oxlint (needs npx and network)
     python3 scripts/check-all.py --browser    # add the Playwright smoke test
+    python3 scripts/check-all.py --smoke      # add the Simplified click-through (slow)
     python3 scripts/check-all.py --json       # machine-readable summary
 
 Exits 0 when every gate that ran passed, 1 otherwise. A gate that could not
@@ -119,6 +120,8 @@ GATES = [
          needs=["node"], timeout=600),
     gate("picker-tests", ["node", "scripts/test-picker.js"], tier="browser",
          needs=["node"], timeout=600),
+    gate("simplified-clicks", ["node", "scripts/smoke-browser.js", "--simplified-clicks"],
+         tier="smoke", needs=["node"], timeout=1200),
 ]
 
 
@@ -153,6 +156,8 @@ def main(argv=None):
     parser.add_argument("--quick", action="store_true", help="structural gates only")
     parser.add_argument("--lint", action="store_true", help="also run oxlint")
     parser.add_argument("--browser", action="store_true", help="also run the browser smoke test")
+    parser.add_argument("--smoke", action="store_true",
+                        help="also click through every Simplified activity")
     parser.add_argument("--json", action="store_true", help="machine-readable summary")
     parser.add_argument("--only", help="run one gate by name")
     args = parser.parse_args(argv)
@@ -164,6 +169,8 @@ def main(argv=None):
         tiers.add("lint")
     if args.browser:
         tiers.add("browser")
+    if args.smoke:
+        tiers.add("smoke")
 
     selected = [g for g in GATES if g["tier"] in tiers]
     if args.only:
@@ -181,7 +188,8 @@ def main(argv=None):
         verdict = "PASS" if ok else ("SKIP" if ok is None else "FAIL")
         # An explicitly requested tier that cannot run is a failure: the
         # caller asked for that evidence and did not get it.
-        explicit = (spec["tier"] == "lint" and args.lint) or (spec["tier"] == "browser" and args.browser)
+        explicit = ((spec["tier"] == "lint" and args.lint) or (spec["tier"] == "browser" and args.browser)
+                    or (spec["tier"] == "smoke" and args.smoke))
         if ok is None and explicit:
             verdict = "FAIL"
         results.append({"gate": spec["name"], "result": verdict, "seconds": round(seconds, 1),
