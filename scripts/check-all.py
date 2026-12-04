@@ -119,6 +119,8 @@ GATES = [
          needs=["node"], timeout=600),
     gate("picker-tests", ["node", "scripts/test-picker.js"], tier="browser",
          needs=["node"], timeout=600),
+    gate("svg-visibility", ["node", "scripts/test-svg-visibility.js"], tier="browser",
+         needs=["node"]),
 ]
 
 

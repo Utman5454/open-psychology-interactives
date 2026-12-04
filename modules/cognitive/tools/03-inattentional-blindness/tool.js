@@ -483,7 +483,7 @@
     countError.hidden = true;
     noticeError.hidden = true;
     caption.textContent = "";
-    displaySvg.hidden = true;
+    displaySvg.setAttribute("hidden", "");
     clear(displaySvg);
   }
 
@@ -506,7 +506,8 @@
     countLabel.textContent = "How many " + targetLabel(variant.target) +
       " did you count?";
 
-    displaySvg.hidden = false;
+    // An <svg> has no .hidden property: toggle the attribute itself.
+    displaySvg.removeAttribute("hidden");
     drawDisplay(displaySvg, state.display, { markStar: false });
     caption.textContent = state.limited
       ? "The display will hide itself after 25 seconds."
@@ -531,7 +532,7 @@
     if (limitTimer !== null) { window.clearTimeout(limitTimer); limitTimer = null; }
     state.phase = "counting";
     state.viewedMs = Date.now() - state.startedAt;
-    displaySvg.hidden = true;
+    displaySvg.setAttribute("hidden", "");
     clear(displaySvg);
     runControls.hidden = true;
     caption.textContent = byTimer

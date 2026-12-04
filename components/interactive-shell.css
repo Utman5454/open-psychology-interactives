@@ -281,6 +281,12 @@
   max-width: 100%;
 }
 
+/* The rule above outranks the browser's own [hidden] rule, so without this
+   an SVG given the hidden attribute stayed on screen. */
+:where(.interactive__stage) svg[hidden] {
+  display: none;
+}
+
 /* Numeric summary shown beside or beneath the graphic. This doubles as the
    accessible alternative to the visualisation, so it is never hidden on
    small screens — it reflows instead. */
