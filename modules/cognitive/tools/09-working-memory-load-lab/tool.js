@@ -341,15 +341,16 @@
   function hideAll() {
     lettersDisplay.textContent = "";
     wordDisplay.textContent = "";
-    gridDisplay.hidden = true;
-    patternDisplay.hidden = true;
+    // These are <svg>s, which have no .hidden property: use the attribute.
+    gridDisplay.setAttribute("hidden", "");
+    patternDisplay.setAttribute("hidden", "");
     clear(gridDisplay);
     clear(patternDisplay);
   }
 
   function drawGrid(onCells, probeCell) {
     clear(gridDisplay);
-    gridDisplay.hidden = false;
+    gridDisplay.removeAttribute("hidden");
     var size = 200 / GRID_SIZE;
     for (var r = 0; r < GRID_SIZE; r += 1) {
       for (var c = 0; c < GRID_SIZE; c += 1) {
@@ -368,7 +369,7 @@
 
   function drawPattern(judgement) {
     clear(patternDisplay);
-    patternDisplay.hidden = false;
+    patternDisplay.removeAttribute("hidden");
     var cell = 40;
     var width = judgement.cols * cell;
     var height = judgement.rows * cell;

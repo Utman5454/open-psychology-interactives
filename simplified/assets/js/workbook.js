@@ -422,7 +422,9 @@
         warn("element to show or hide not found.", target);
         return null;
       }
-      element.hidden = !on;
+      // The attribute, not the .hidden property: an <svg> has no such
+      // property, so assigning it did nothing.
+      element.toggleAttribute("hidden", !on);
       return element;
     }
 

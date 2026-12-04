@@ -624,6 +624,9 @@
   height: auto;
   max-width: 100%;
 }
+.opi-activity.opi-activity.opi-activity :where(.interactive__stage) svg[hidden] {
+  display: none;
+}
 .opi-activity.opi-activity.opi-activity .interactive__readout {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
@@ -1436,6 +1439,7 @@
   background-color: var(--colour-surface);
   color: var(--colour-text);
 }
+.opi-activity.opi-activity.opi-activity .interactive__stage svg.ib-display[hidden],
 .opi-activity.opi-activity.opi-activity .ib-display[hidden] {
   display: none;
 }
@@ -3008,7 +3012,7 @@
     countError.hidden = true;
     noticeError.hidden = true;
     caption.textContent = "";
-    displaySvg.hidden = true;
+    displaySvg.setAttribute("hidden", "");
     clear(displaySvg);
   }
 
@@ -3031,7 +3035,8 @@
     countLabel.textContent = "How many " + targetLabel(variant.target) +
       " did you count?";
 
-    displaySvg.hidden = false;
+    // An <svg> has no .hidden property: toggle the attribute itself.
+    displaySvg.removeAttribute("hidden");
     drawDisplay(displaySvg, state.display, { markStar: false });
     caption.textContent = state.limited
       ? "The display will hide itself after 25 seconds."
@@ -3056,7 +3061,7 @@
     if (limitTimer !== null) { window.clearTimeout(limitTimer); limitTimer = null; }
     state.phase = "counting";
     state.viewedMs = Date.now() - state.startedAt;
-    displaySvg.hidden = true;
+    displaySvg.setAttribute("hidden", "");
     clear(displaySvg);
     runControls.hidden = true;
     caption.textContent = byTimer
