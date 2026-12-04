@@ -5,6 +5,8 @@
        node scripts/smoke-browser.js                # report, exit 1 on any error
        node scripts/smoke-browser.js --shots DIR    # also save screenshots
        node scripts/smoke-browser.js --all-tools    # every activity, both editions
+       node scripts/smoke-browser.js --simplified-clicks  # click through every
+                                                    # Simplified activity (below)
 
    Serves the repository over HTTP, opens a set of representative pages in
    headless Chromium at a desktop and a phone viewport, and fails if any page
@@ -204,13 +206,111 @@ async function checkPage(browser, url, name, vp, shotsDir, mode) {
   return problems.length === 0;
 }
 
+/* ------------------------------------------- Simplified click-through */
+/* --simplified-clicks: on every Simplified activity, click each primary
+   action button (main button.btn-primary) once, in page order, whenever it is
+   visible and enabled, until none is left. Skips the spoiler (#demonstrator:
+   "See the whole design first") and never follows a link. After each click,
+   at least one element other than the button itself must change and be
+   visible (more than 1px each way and not display:none, so screen-reader-only
+   text does not count). Report only: it fixes nothing. */
+
+const CLICK_WINDOW_MS = 800;
+const MAX_CLICKS = 25;
+const SPOILER = '#demonstrator';
+
+/** In the page: the next unclicked, visible, enabled primary button's index, or -1. */
+function nextPrimary(spoiler) {
+  window.__smokeClicked = window.__smokeClicked || new Set();
+  const all = Array.from(document.querySelectorAll('main button.btn-primary'));
+  // aria-disabled="true" is how the activities hold a button until a
+  // prediction is made; Playwright, like a learner, cannot use it either.
+  return all.findIndex((b, i) => !window.__smokeClicked.has(i) && !b.disabled
+    && b.getAttribute('aria-disabled') !== 'true'
+    && !b.matches(spoiler) && b.getClientRects().length > 0);
+}
+
+/** In the page: start recording every DOM change. */
+function watchChanges() {
+  window.__smokeMutations = [];
+  window.__smokeObserver = new MutationObserver((list) => window.__smokeMutations.push(...list));
+  window.__smokeObserver.observe(document.body,
+    { subtree: true, childList: true, attributes: true, characterData: true });
+}
+
+/** In the page: stop recording; did any changed element end up visible? */
+function changedAndVisible(index) {
+  window.__smokeObserver.disconnect();
+  const button = document.querySelectorAll('main button.btn-primary')[index];
+  const visible = (el) => {
+    if (!el || !el.isConnected || (button && button.contains(el))) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && getComputedStyle(el).display !== 'none'
+      && getComputedStyle(el).visibility !== 'hidden';
+  };
+  return window.__smokeMutations.some((m) => {
+    const nodes = [m.target, ...m.addedNodes];
+    return nodes.some((n) => visible(n.nodeType === 1 ? n : n.parentElement));
+  });
+}
+
+async function clickThrough(browser, base, name, rel) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectProblems(page);
+  page.on('dialog', (d) => d.dismiss());
+  const result = { name, clicked: [], noChange: [], errors, left: null };
+  await page.goto(base + rel, { waitUntil: 'networkidle', timeout: GOTO_TIMEOUT_MS });
+  await page.waitForTimeout(SETTLE_MS);
+  const start = page.url();
+  for (let n = 0; n < MAX_CLICKS; n++) {
+    const index = await page.evaluate(nextPrimary, SPOILER);
+    if (index < 0) break;
+    const button = page.locator('main button.btn-primary').nth(index);
+    const label = ((await button.textContent()) || '').trim().replace(/\s+/g, ' ');
+    await page.evaluate((i) => window.__smokeClicked.add(i), index);
+    await page.evaluate(watchChanges);
+    await button.click({ timeout: 3000 }).catch((e) => errors.push(`click "${label}": ${e.message.split('\n')[0]}`));
+    await page.waitForTimeout(CLICK_WINDOW_MS);
+    if (page.url() !== start) { result.left = label; break; }
+    result.clicked.push(label);
+    if (!(await page.evaluate(changedAndVisible, index))) result.noChange.push(label);
+  }
+  await context.close();
+  return result;
+}
+
+async function runClicks(playwright, base, pages) {
+  const browser = await playwright.chromium.launch();
+  const results = [];
+  try {
+    for (const [name, rel] of pages) results.push(await clickThrough(browser, base, name, rel));
+  } finally {
+    await browser.close();
+  }
+  console.log('activity | buttons clicked | console errors | clicks with no visible change');
+  console.log('--- | --- | --- | ---');
+  for (const r of results) {
+    const extra = r.left ? `; left the page after "${r.left}"` : '';
+    console.log(`${r.name.replace(/^simp-/, '')} | ${r.clicked.length} | ${r.errors.length ? r.errors.join('; ').slice(0, 300) : 0} | `
+      + `${r.noChange.length ? r.noChange.map((l) => `"${l}"`).join(', ') : 'none'}${extra}`);
+  }
+  const bad = results.filter((r) => r.errors.length || r.noChange.length || r.left);
+  const clicks = results.reduce((t, r) => t + r.clicked.length, 0);
+  console.log(`\n${results.length} activities, ${clicks} clicks, ${bad.length} with problems.`);
+  return bad.length;
+}
+
 /* ------------------------------------------------------------------- main */
 
 function parseArgs(argv) {
   const shots = argv.indexOf('--shots');
+  const clicks = argv.includes('--simplified-clicks');
   return {
     shotsDir: shots >= 0 ? argv[shots + 1] : null,
-    pages: argv.includes('--all-tools') ? allToolPages() : REPRESENTATIVE,
+    clicks,
+    pages: clicks ? allToolPages().filter(([name]) => name.startsWith('simp-'))
+      : argv.includes('--all-tools') ? allToolPages() : REPRESENTATIVE,
   };
 }
 
@@ -226,11 +326,12 @@ async function runAll(playwright, base, pages, shotsDir) {
   } finally {
     await browser.close();
   }
+  console.log(`\n${pages.length * VIEWPORTS.length} page loads, ${failures} with problems.`);
   return failures;
 }
 
 async function main() {
-  const { shotsDir, pages } = parseArgs(process.argv.slice(2));
+  const { shotsDir, clicks, pages } = parseArgs(process.argv.slice(2));
   const playwright = loadPlaywright();
   if (!playwright) {
     console.log('SKIPPED: Playwright is not available (install it globally or set NODE_PATH).');
@@ -250,12 +351,11 @@ async function main() {
   let failures;
   try {
     await waitForServer(base + 'index.html');
-    failures = await runAll(playwright, base, pages, shotsDir);
+    failures = await (clicks ? runClicks : runAll)(playwright, base, pages, shotsDir);
   } finally {
     server.kill();
     if (subPathRoot) fs.rmSync(subPathRoot, { recursive: true, force: true });
   }
-  console.log(`\n${pages.length * VIEWPORTS.length} page loads, ${failures} with problems.`);
   return failures ? 1 : 0;
 }
 
